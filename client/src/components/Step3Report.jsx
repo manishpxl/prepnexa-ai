@@ -7,10 +7,10 @@ import {
   FaBolt,
   FaChevronLeft,
   FaChevronRight,
+  FaPlus,
 } from "react-icons/fa";
-import { HiSparkles } from "react-icons/hi2";
 import { useNavigate } from "react-router-dom";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { buildStyles, CircularProgressbar } from "react-circular-progressbar";
 import "react-circular-progressbar/dist/styles.css";
 import {
@@ -22,56 +22,59 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
+
+const toScore = (value) => {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return 0;
+  return Math.min(10, Math.max(0, number));
+};
+
+const formatScore = (value) => {
+  const score = toScore(value);
+  return Number.isInteger(score) ? String(score) : score.toFixed(1);
+};
+
+const cardClass = "rounded-2xl border border-line bg-surface p-6 sm:p-7";
 
 function Step3Report({ report }) {
   const navigate = useNavigate();
+  const reduceMotion = useReducedMotion();
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [pdfError, setPdfError] = useState("");
 
-  const isDarkMode =
-    typeof document !== "undefined" &&
-    document.documentElement.classList.contains("dark");
+  const finalScore = toScore(report?.finalScore);
+  const confidence = toScore(report?.confidence);
+  const communication = toScore(report?.communication);
+  const correctness = toScore(report?.correctness);
+  const questionWiseScore = Array.isArray(report?.questionWiseScore)
+    ? report.questionWiseScore
+    : [];
 
-  if (!report) {
-    return (
-      <div className="relative min-h-screen overflow-hidden bg-slate-50 text-slate-900 transition-colors duration-300 dark:bg-[#050816] dark:text-white">
-        <div className="absolute left-[-120px] top-[-120px] h-[320px] w-[320px] rounded-full bg-emerald-500/10 blur-3xl dark:bg-emerald-500/20" />
-        <div className="absolute bottom-[-120px] right-[-120px] h-[320px] w-[320px] rounded-full bg-cyan-500/10 blur-3xl dark:bg-cyan-500/20" />
-        <div className="absolute inset-0 bg-[linear-gradient(rgba(15,23,42,0.05)_1px,transparent_1px),linear-gradient(90deg,rgba(15,23,42,0.05)_1px,transparent_1px)] bg-[size:55px_55px] dark:bg-[linear-gradient(rgba(255,255,255,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.03)_1px,transparent_1px)]" />
-
-        <div className="relative z-10 flex min-h-screen items-center justify-center px-4 py-10">
-          <div className="w-full max-w-md rounded-[28px] border border-slate-200 bg-white/80 px-8 py-10 text-center shadow-xl backdrop-blur-2xl dark:border-white/10 dark:bg-white/5 dark:shadow-[0_0_80px_rgba(16,185,129,0.08)]">
-            <div className="mx-auto mb-5 h-12 w-12 animate-pulse rounded-2xl bg-emerald-500/20" />
-            <p className="text-lg font-semibold text-slate-900 dark:text-white">
-              Loading report...
-            </p>
-            <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
-              Preparing your interview insights and final evaluation.
-            </p>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  const {
-    finalScore = 0,
-    confidence = 0,
-    communication = 0,
-    correctness = 0,
-    questionWiseScore = [],
-  } = report;
+  const isIncomplete = Boolean(report?.status) && report.status !== "completed";
 
   const questionScoreData = useMemo(
     () =>
       questionWiseScore.map((item, index) => ({
         name: `Q${index + 1}`,
-        score: item?.score || 0,
+        score: toScore(item?.score),
       })),
     [questionWiseScore]
   );
+
+  if (!report) {
+    return (
+      <div className="flex min-h-[50vh] items-center justify-center px-4 py-10">
+        <div className="w-full max-w-md rounded-2xl border border-line bg-surface px-8 py-10 text-center">
+          <div className="mx-auto mb-5 h-12 w-12 animate-pulse rounded-xl bg-primary-soft" />
+          <p className="text-lg font-semibold text-fg">Loading report...</p>
+          <p className="mt-2 text-sm leading-6 text-muted">
+            Preparing your interview results.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const skills = [
     { label: "Confidence", value: confidence },
@@ -82,26 +85,26 @@ function Step3Report({ report }) {
   let performanceText = "";
   let shortTagline = "";
   let advice = "";
-  let scoreColor = "#ef4444";
+  let scoreColor = "var(--error)";
 
   if (finalScore >= 8) {
-    performanceText = "You are interview-ready for strong opportunities.";
-    shortTagline = "Excellent clarity, structure, and confidence.";
+    performanceText = "Strong performance in this session.";
+    shortTagline = "Your answers scored high on clarity and correctness.";
     advice =
-      "Excellent performance. Keep refining your examples, maintain confidence, and continue practicing concise, structured responses for real interviews.";
-    scoreColor = "#10b981";
+      "Keep refining your examples and practice concise, structured responses. Repeat the interview with a harder role or a different mode to keep improving.";
+    scoreColor = "var(--success)";
   } else if (finalScore >= 5) {
-    performanceText = "You have a solid base with room for refinement.";
-    shortTagline = "Good foundation, improve precision and delivery.";
+    performanceText = "A solid base with room for refinement.";
+    shortTagline = "Good foundation. Improve precision and delivery.";
     advice =
-      "Good foundation shown. Improve answer structure, speaking flow, and supporting examples. Practice delivering concise and more confident responses.";
-    scoreColor = "#f59e0b";
+      "Work on answer structure, supporting examples, and concise delivery. Review the lower-scoring questions below and practice them again.";
+    scoreColor = "var(--warning)";
   } else {
-    performanceText = "You need more focused practice before real interviews.";
-    shortTagline = "Work on clarity, structure, and confidence.";
+    performanceText = "More focused practice is recommended.";
+    shortTagline = "Work on clarity, structure, and technical depth.";
     advice =
-      "Significant improvement is needed. Focus on structured thinking, clearer explanations, and stronger confidence. Practice answering aloud consistently.";
-    scoreColor = "#ef4444";
+      "Focus on structured thinking and clearer explanations. Review the feedback for each question below, revise those topics, and retry the interview.";
+    scoreColor = "var(--error)";
   }
 
   const percentage = Math.min((finalScore / 10) * 100, 100);
@@ -127,11 +130,21 @@ function Step3Report({ report }) {
     );
   };
 
-  const downloadPDF = () => {
-    try {
-      setIsDownloading(true);
+  const downloadPDF = async () => {
+    setPdfError("");
+    setIsDownloading(true);
 
-      const doc = new jsPDF("p", "mm", "a4");
+    try {
+      // Load the PDF libraries only when the user asks for a download.
+      const [jspdfModule, autoTableModule] = await Promise.all([
+        import("jspdf"),
+        import("jspdf-autotable"),
+      ]);
+
+      const JsPDF = jspdfModule.jsPDF || jspdfModule.default;
+      const autoTable = autoTableModule.default || autoTableModule.autoTable;
+
+      const doc = new JsPDF("p", "mm", "a4");
       const pageWidth = doc.internal.pageSize.getWidth();
       const pageHeight = doc.internal.pageSize.getHeight();
       const margin = 16;
@@ -166,13 +179,13 @@ function Step3Report({ report }) {
         return split.length * lineHeight;
       };
 
-      doc.setFillColor(8, 15, 26);
+      doc.setFillColor(9, 9, 11);
       doc.rect(0, 0, pageWidth, 36, "F");
 
       doc.setFont("helvetica", "bold");
       doc.setFontSize(20);
-      doc.setTextColor(16, 185, 129);
-      doc.text("Prepnexa AI Interview Report", pageWidth / 2, 16, {
+      doc.setTextColor(129, 140, 248);
+      doc.text("PrepNexa AI Interview Report", pageWidth / 2, 16, {
         align: "center",
       });
 
@@ -185,15 +198,18 @@ function Step3Report({ report }) {
 
       currentY = 44;
 
-      doc.setFillColor(236, 253, 245);
+      doc.setFillColor(238, 242, 255);
       doc.roundedRect(margin, currentY, contentWidth, 24, 4, 4, "F");
 
       doc.setFont("helvetica", "bold");
       doc.setFontSize(15);
       doc.setTextColor(17, 24, 39);
-      doc.text(`Final Score: ${finalScore}/10`, pageWidth / 2, currentY + 9, {
-        align: "center",
-      });
+      doc.text(
+        `Final Score: ${formatScore(finalScore)}/10`,
+        pageWidth / 2,
+        currentY + 9,
+        { align: "center" }
+      );
 
       doc.setFont("helvetica", "normal");
       doc.setFontSize(10.5);
@@ -234,9 +250,9 @@ function Step3Report({ report }) {
         margin: { left: margin, right: margin },
         head: [["Metric", "Score"]],
         body: [
-          ["Confidence", `${confidence}/10`],
-          ["Communication", `${communication}/10`],
-          ["Correctness", `${correctness}/10`],
+          ["Confidence", `${formatScore(confidence)}/10`],
+          ["Communication", `${formatScore(communication)}/10`],
+          ["Correctness", `${formatScore(correctness)}/10`],
         ],
         theme: "grid",
         styles: {
@@ -247,7 +263,7 @@ function Step3Report({ report }) {
           lineWidth: 0.2,
         },
         headStyles: {
-          fillColor: [16, 185, 129],
+          fillColor: [79, 70, 229],
           textColor: [255, 255, 255],
           halign: "center",
         },
@@ -267,7 +283,7 @@ function Step3Report({ report }) {
       doc.setFont("helvetica", "bold");
       doc.setFontSize(12);
       doc.setTextColor(17, 24, 39);
-      doc.text("Professional Advice", margin, currentY);
+      doc.text("Guidance", margin, currentY);
 
       currentY += 6;
 
@@ -312,7 +328,7 @@ function Step3Report({ report }) {
         body: questionWiseScore.map((q, i) => [
           `${i + 1}`,
           q?.question || "Question not available",
-          `${q?.score ?? 0}/10`,
+          `${formatScore(q?.score)}/10`,
           q?.feedback?.trim() || "No feedback available",
         ]),
         theme: "grid",
@@ -326,7 +342,7 @@ function Step3Report({ report }) {
           lineWidth: 0.2,
         },
         headStyles: {
-          fillColor: [16, 185, 129],
+          fillColor: [79, 70, 229],
           textColor: [255, 255, 255],
           halign: "center",
         },
@@ -349,357 +365,344 @@ function Step3Report({ report }) {
       }
 
       const cleanDate = new Date().toISOString().slice(0, 10);
-      doc.save(`Prepnexa_Interview_Report_${cleanDate}.pdf`);
+      doc.save(`PrepNexa_Interview_Report_${cleanDate}.pdf`);
+    } catch (error) {
+      console.error("PDF generation failed:", error);
+      setPdfError("Could not generate the PDF. Please try again.");
     } finally {
-      setTimeout(() => setIsDownloading(false), 500);
+      setIsDownloading(false);
     }
   };
 
+  const axisProps = {
+    tick: { fill: "var(--text-muted)", fontSize: 12 },
+    axisLine: { stroke: "var(--border)" },
+    tickLine: { stroke: "var(--border)" },
+  };
+
+  const motionProps = reduceMotion
+    ? {}
+    : { initial: { opacity: 0, y: 12 }, animate: { opacity: 1, y: 0 } };
+
   return (
-    <div className="relative min-h-screen overflow-hidden bg-slate-50 text-slate-900 transition-colors duration-300 dark:bg-[#050816] dark:text-white">
-      <div className="absolute left-[-120px] top-[-120px] h-[320px] w-[320px] rounded-full bg-emerald-500/10 blur-3xl dark:bg-emerald-500/20" />
-      <div className="absolute bottom-[-120px] right-[-120px] h-[320px] w-[320px] rounded-full bg-cyan-500/10 blur-3xl dark:bg-cyan-500/20" />
-      <div className="absolute inset-0 bg-[linear-gradient(rgba(15,23,42,0.05)_1px,transparent_1px),linear-gradient(90deg,rgba(15,23,42,0.05)_1px,transparent_1px)] bg-[size:55px_55px] dark:bg-[linear-gradient(rgba(255,255,255,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.03)_1px,transparent_1px)]" />
-
-      <div className="relative z-10 px-4 py-8 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-6xl">
-          <div className="mb-8 flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
-            <div className="flex items-start gap-4">
-              <button
-                onClick={() => navigate("/history")}
-                className="mt-1 flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-white/80 text-slate-700 transition hover:bg-slate-100 dark:border-white/10 dark:bg-white/5 dark:text-white dark:hover:bg-white/10"
-              >
-                <FaArrowLeft />
-              </button>
-
-              <div>
-                <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-medium text-emerald-700 dark:border-emerald-400/20 dark:bg-emerald-400/10 dark:text-emerald-300">
-                  <HiSparkles />
-                  PREPNEXA AI
-                </div>
-
-                <h1 className="mt-4 text-3xl font-bold text-slate-900 dark:text-white sm:text-[36px]">
-                  Interview Report
-                </h1>
-
-                <p className="mt-2 max-w-2xl text-sm leading-7 text-slate-600 dark:text-slate-400">
-                  Review your interview outcome, question-level feedback, and
-                  improvement areas before your next attempt.
-                </p>
-              </div>
-            </div>
-
-            <button
-              onClick={downloadPDF}
-              disabled={isDownloading}
-              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-cyan-500 px-6 py-3 text-sm font-semibold text-white transition hover:scale-[1.01] hover:shadow-[0_0_30px_rgba(16,185,129,0.35)] disabled:cursor-not-allowed disabled:opacity-70 sm:text-base"
-            >
-              <FaDownload size={14} />
-              {isDownloading ? "Generating PDF..." : "Download PDF"}
-            </button>
-          </div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="mb-6 rounded-[32px] border border-slate-200 bg-white/80 p-6 shadow-xl backdrop-blur-2xl dark:border-white/10 dark:bg-white/5 dark:shadow-[0_0_80px_rgba(16,185,129,0.08)] sm:p-8"
+    <div className="text-fg">
+      <div className="mb-8 flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex items-start gap-4">
+          <button
+            type="button"
+            onClick={() => navigate("/history")}
+            aria-label="Back to interview history"
+            className="mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-muted transition-colors hover:bg-subtle hover:text-fg"
           >
-            <div className="grid gap-8 lg:grid-cols-[1.2fr_320px]">
-              <div>
-                <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 dark:border-emerald-400/20 dark:bg-emerald-400/10 dark:text-emerald-300">
-                  <FaChartLine className="text-[11px]" />
-                  Performance Summary
-                </div>
+            <FaArrowLeft aria-hidden="true" />
+          </button>
 
-                <h2 className="mt-4 text-2xl font-bold text-slate-900 dark:text-white sm:text-3xl">
-                  {performanceText}
-                </h2>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary-text">
+              PrepNexa AI
+            </p>
 
-                <p className="mt-3 text-sm leading-7 text-slate-700 dark:text-slate-300 sm:text-base">
-                  {shortTagline}
-                </p>
+            <h2 className="mt-2 text-2xl font-semibold tracking-tight text-fg sm:text-3xl">
+              Interview report
+            </h2>
 
-                <div className="mt-6 grid gap-4 sm:grid-cols-3">
-                  {skills.map((item) => (
-                    <div
-                      key={item.label}
-                      className="rounded-2xl border border-slate-200 bg-white/70 px-4 py-4 dark:border-white/10 dark:bg-white/5"
-                    >
-                      <p className="text-xs font-medium uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-                        {item.label}
-                      </p>
-                      <p className="mt-2 text-2xl font-semibold text-slate-900 dark:text-white">
-                        {item.value}/10
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-center">
-                <div className="w-full max-w-[280px] rounded-[28px] border border-slate-200 bg-white/70 p-6 text-center dark:border-white/10 dark:bg-white/5">
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">
-                    Final Score
-                  </p>
-
-                  <div className="mx-auto mt-5 h-36 w-36">
-                    <CircularProgressbar
-                      value={percentage}
-                      text={`${finalScore}/10`}
-                      styles={buildStyles({
-                        textSize: "16px",
-                        pathColor: scoreColor,
-                        textColor: isDarkMode ? "#ffffff" : "#0f172a",
-                        trailColor: isDarkMode
-                          ? "rgba(255,255,255,0.12)"
-                          : "rgba(15,23,42,0.12)",
-                      })}
-                    />
-                  </div>
-
-                  <p className="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">
-                    Overall interview outcome based on your complete session.
-                  </p>
-                </div>
-              </div>
-            </div>
-          </motion.div>
-
-          <div className="grid gap-6 lg:grid-cols-[0.92fr_1.08fr]">
-            <motion.div
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="rounded-[30px] border border-slate-200 bg-white/80 p-6 shadow-xl backdrop-blur-2xl dark:border-white/10 dark:bg-white/5 dark:shadow-[0_0_60px_rgba(16,185,129,0.05)]"
-            >
-              <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
-                Skill Evaluation
-              </h3>
-
-              <div className="mt-6 space-y-5">
-                {skills.map((skill) => (
-                  <div key={skill.label}>
-                    <div className="mb-2 flex items-center justify-between">
-                      <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                        {skill.label}
-                      </span>
-                      <span className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">
-                        {skill.value}/10
-                      </span>
-                    </div>
-
-                    <div className="h-3 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-cyan-500"
-                        style={{ width: `${Math.min(skill.value * 10, 100)}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-8 rounded-[24px] border border-emerald-200 bg-emerald-50/70 p-5 text-slate-900 dark:border-emerald-400/10 dark:bg-slate-950/80 dark:text-white">
-                <div className="flex items-center gap-2">
-                  <FaBolt className="text-emerald-600 dark:text-emerald-400" />
-                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700 dark:text-emerald-400">
-                    AI Insight
-                  </p>
-                </div>
-
-                <p className="mt-4 text-sm leading-7 text-slate-700 dark:text-slate-300">
-                  {advice}
-                </p>
-              </div>
-            </motion.div>
-
-            <motion.div
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="rounded-[30px] border border-slate-200 bg-white/80 p-6 shadow-xl backdrop-blur-2xl dark:border-white/10 dark:bg-white/5 dark:shadow-[0_0_60px_rgba(16,185,129,0.05)]"
-            >
-              <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
-                Performance Trend
-              </h3>
-              <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-                Score movement across each interview question.
-              </p>
-
-              <div className="mt-6 h-72">
-                {questionScoreData.length > 0 ? (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={questionScoreData}>
-                      <defs>
-                        <linearGradient id="scoreFill" x1="0" y1="0" x2="0" y2="1">
-                          <stop
-                            offset="5%"
-                            stopColor="#10b981"
-                            stopOpacity={0.28}
-                          />
-                          <stop
-                            offset="95%"
-                            stopColor="#10b981"
-                            stopOpacity={0.04}
-                          />
-                        </linearGradient>
-                      </defs>
-
-                      <CartesianGrid
-                        strokeDasharray="3 3"
-                        stroke={isDarkMode ? "rgba(255,255,255,0.08)" : "#e2e8f0"}
-                      />
-                      <XAxis
-                        dataKey="name"
-                        tick={{
-                          fill: isDarkMode ? "#94a3b8" : "#475569",
-                          fontSize: 12,
-                        }}
-                        axisLine={{
-                          stroke: isDarkMode
-                            ? "rgba(255,255,255,0.10)"
-                            : "#cbd5e1",
-                        }}
-                        tickLine={{
-                          stroke: isDarkMode
-                            ? "rgba(255,255,255,0.10)"
-                            : "#cbd5e1",
-                        }}
-                      />
-                      <YAxis
-                        domain={[0, 10]}
-                        tick={{
-                          fill: isDarkMode ? "#94a3b8" : "#475569",
-                          fontSize: 12,
-                        }}
-                        axisLine={{
-                          stroke: isDarkMode
-                            ? "rgba(255,255,255,0.10)"
-                            : "#cbd5e1",
-                        }}
-                        tickLine={{
-                          stroke: isDarkMode
-                            ? "rgba(255,255,255,0.10)"
-                            : "#cbd5e1",
-                        }}
-                      />
-                      <Tooltip
-                        contentStyle={{
-                          borderRadius: "16px",
-                          border: isDarkMode
-                            ? "1px solid rgba(255,255,255,0.10)"
-                            : "1px solid #e2e8f0",
-                          backgroundColor: isDarkMode ? "#0f172a" : "#ffffff",
-                          color: isDarkMode ? "#e2e8f0" : "#0f172a",
-                          boxShadow: "0 12px 30px rgba(0,0,0,0.12)",
-                        }}
-                        labelStyle={{
-                          color: isDarkMode ? "#e2e8f0" : "#0f172a",
-                        }}
-                        itemStyle={{
-                          color: isDarkMode ? "#e2e8f0" : "#0f172a",
-                        }}
-                      />
-                      <Area
-                        type="monotone"
-                        dataKey="score"
-                        stroke="#10b981"
-                        fill="url(#scoreFill)"
-                        strokeWidth={3}
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <div className="flex h-full items-center justify-center rounded-2xl border border-dashed border-slate-300 text-sm text-slate-500 dark:border-white/10 dark:text-slate-400">
-                    No trend data available.
-                  </div>
-                )}
-              </div>
-            </motion.div>
+            <p className="mt-2 max-w-2xl text-sm leading-7 text-muted">
+              Review your results, question-level feedback, and improvement
+              areas before your next attempt.
+            </p>
           </div>
+        </div>
 
-          <motion.div
-            initial={{ opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="mt-6 rounded-[30px] border border-slate-200 bg-white/80 p-6 shadow-xl backdrop-blur-2xl dark:border-white/10 dark:bg-white/5 dark:shadow-[0_0_60px_rgba(16,185,129,0.05)] sm:p-7"
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => navigate("/interview")}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface px-5 py-3 text-sm font-semibold text-fg transition-colors hover:bg-subtle"
           >
-            <div className="flex flex-col gap-3 border-b border-slate-200 pb-5 dark:border-white/10 sm:flex-row sm:items-end sm:justify-between">
-              <div>
-                <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
-                  Question Review
-                </h3>
-                <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-                  Review one question at a time with focused feedback.
-                </p>
-              </div>
+            <FaPlus size={12} aria-hidden="true" />
+            New interview
+          </button>
 
-              {hasQuestions && (
-                <div className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-3 py-1.5 text-sm font-medium text-slate-700 dark:border-white/10 dark:bg-white/5 dark:text-slate-300">
-                  {currentQuestionNumber} / {questionWiseScore.length}
-                </div>
-              )}
-            </div>
-
-            {hasQuestions ? (
-              <div className="pt-6">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="max-w-4xl">
-                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-500">
-                      Question {currentQuestionNumber}
-                    </p>
-
-                    <p className="mt-3 text-base font-semibold leading-8 text-slate-900 dark:text-white sm:text-[17px]">
-                      {currentQuestion?.question || "Question not available"}
-                    </p>
-                  </div>
-
-                  <div className="inline-flex items-center self-start rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-bold text-emerald-700 dark:border-emerald-400/20 dark:bg-emerald-400/10 dark:text-emerald-300">
-                    {currentQuestion?.score ?? 0}/10
-                  </div>
-                </div>
-
-                <div className="mt-8 rounded-[22px] border border-slate-200 bg-slate-50 p-5 dark:border-white/10 dark:bg-slate-950/60">
-                  <div className="mb-3 flex items-center gap-2">
-                    <FaCheckCircle className="text-emerald-600 dark:text-emerald-400" />
-                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-700 dark:text-emerald-400">
-                      AI Feedback
-                    </p>
-                  </div>
-
-                  <p className="max-w-4xl text-sm leading-8 text-slate-700 dark:text-slate-300">
-                    {currentQuestion?.feedback?.trim()
-                      ? currentQuestion.feedback
-                      : "No feedback available for this question."}
-                  </p>
-                </div>
-
-                <div className="mt-8 flex items-center justify-between border-t border-slate-200 pt-5 dark:border-white/10">
-                  <button
-                    type="button"
-                    onClick={handlePrevQuestion}
-                    disabled={safeQuestionIndex === 0}
-                    className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-35 dark:border-white/10 dark:bg-white/5 dark:text-white dark:hover:bg-white/10"
-                  >
-                    <FaChevronLeft size={12} />
-                    Previous
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleNextQuestion}
-                    disabled={safeQuestionIndex === questionWiseScore.length - 1}
-                    className="inline-flex items-center gap-2 rounded-full bg-emerald-500 px-5 py-2 text-sm font-semibold text-white transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-35"
-                  >
-                    Next
-                    <FaChevronRight size={12} />
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="pt-6 text-sm text-slate-500 dark:text-slate-400">
-                No question-level breakdown is available for this report.
-              </div>
-            )}
-          </motion.div>
+          <button
+            type="button"
+            onClick={downloadPDF}
+            disabled={isDownloading}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-primary-fg transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-70"
+          >
+            <FaDownload size={14} aria-hidden="true" />
+            {isDownloading ? "Generating PDF..." : "Download PDF"}
+          </button>
         </div>
       </div>
+
+      {isIncomplete && (
+        <div
+          role="status"
+          className="mb-6 rounded-xl bg-warning-soft px-4 py-3 text-sm leading-6 text-warning"
+        >
+          This interview was not completed, so the scores below may be
+          incomplete.
+        </div>
+      )}
+
+      {pdfError && (
+        <div
+          role="alert"
+          className="mb-6 rounded-xl bg-error-soft px-4 py-3 text-sm text-error"
+        >
+          {pdfError}
+        </div>
+      )}
+
+      <motion.div {...motionProps} className={`mb-6 ${cardClass}`}>
+        <div className="grid gap-8 lg:grid-cols-[1.2fr_320px]">
+          <div>
+            <div className="inline-flex items-center gap-2 rounded-full bg-primary-soft px-3 py-1.5 text-xs font-semibold text-primary-text">
+              <FaChartLine className="text-[11px]" aria-hidden="true" />
+              Performance summary
+            </div>
+
+            <h3 className="mt-4 text-2xl font-semibold tracking-tight text-fg sm:text-3xl">
+              {performanceText}
+            </h3>
+
+            <p className="mt-3 text-sm leading-7 text-muted sm:text-base">
+              {shortTagline}
+            </p>
+
+            <div className="mt-6 grid gap-4 sm:grid-cols-3">
+              {skills.map((item) => (
+                <div
+                  key={item.label}
+                  className="rounded-xl border border-line bg-subtle px-4 py-4"
+                >
+                  <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted">
+                    {item.label}
+                  </p>
+                  <p className="mt-2 text-2xl font-semibold text-fg">
+                    {formatScore(item.value)}/10
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-center">
+            <div className="w-full max-w-[280px] rounded-2xl border border-line bg-subtle p-6 text-center">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted">
+                Final score
+              </p>
+
+              <div
+                className="mx-auto mt-5 h-36 w-36"
+                role="img"
+                aria-label={`Final score ${formatScore(finalScore)} out of 10`}
+              >
+                <CircularProgressbar
+                  value={percentage}
+                  text={`${formatScore(finalScore)}/10`}
+                  styles={buildStyles({
+                    textSize: "16px",
+                    pathColor: scoreColor,
+                    textColor: "var(--text)",
+                    trailColor: "var(--border)",
+                  })}
+                />
+              </div>
+
+              <p className="mt-4 text-sm leading-6 text-muted">
+                Overall result for this interview session.
+              </p>
+            </div>
+          </div>
+        </div>
+      </motion.div>
+
+      <div className="grid gap-6 lg:grid-cols-[0.92fr_1.08fr]">
+        <motion.div {...motionProps} className={cardClass}>
+          <h3 className="text-lg font-semibold text-fg">Skill evaluation</h3>
+
+          <div className="mt-6 space-y-5">
+            {skills.map((skill) => (
+              <div key={skill.label}>
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-sm font-medium text-fg">
+                    {skill.label}
+                  </span>
+                  <span className="text-sm font-semibold text-primary-text">
+                    {formatScore(skill.value)}/10
+                  </span>
+                </div>
+
+                <div
+                  className="h-2.5 overflow-hidden rounded-full bg-subtle"
+                  role="progressbar"
+                  aria-label={skill.label}
+                  aria-valuemin={0}
+                  aria-valuemax={10}
+                  aria-valuenow={skill.value}
+                >
+                  <div
+                    className="h-full rounded-full bg-primary"
+                    style={{ width: `${Math.min(skill.value * 10, 100)}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-8 rounded-xl bg-primary-soft p-5">
+            <div className="flex items-center gap-2">
+              <FaBolt className="text-primary-text" aria-hidden="true" />
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary-text">
+                Guidance
+              </p>
+            </div>
+
+            <p className="mt-3 text-sm leading-7 text-fg">{advice}</p>
+            <p className="mt-3 text-xs text-muted">
+              Based on your overall score for this session.
+            </p>
+          </div>
+        </motion.div>
+
+        <motion.div {...motionProps} className={cardClass}>
+          <h3 className="text-lg font-semibold text-fg">Score by question</h3>
+          <p className="mt-2 text-sm text-muted">
+            Your score for each interview question, out of 10.
+          </p>
+
+          <div
+            className="mt-6 h-72"
+            role="img"
+            aria-label={`Chart of scores for ${questionScoreData.length} questions`}
+          >
+            {questionScoreData.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={questionScoreData}>
+                  <defs>
+                    <linearGradient id="scoreFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop
+                        offset="5%"
+                        stopColor="var(--primary)"
+                        stopOpacity={0.28}
+                      />
+                      <stop
+                        offset="95%"
+                        stopColor="var(--primary)"
+                        stopOpacity={0.04}
+                      />
+                    </linearGradient>
+                  </defs>
+
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <XAxis dataKey="name" {...axisProps} />
+                  <YAxis domain={[0, 10]} {...axisProps} />
+                  <Tooltip
+                    contentStyle={{
+                      borderRadius: "12px",
+                      border: "1px solid var(--border)",
+                      backgroundColor: "var(--surface)",
+                      color: "var(--text)",
+                    }}
+                    labelStyle={{ color: "var(--text)" }}
+                    itemStyle={{ color: "var(--text)" }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="score"
+                    stroke="var(--primary)"
+                    fill="url(#scoreFill)"
+                    strokeWidth={2.5}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-line text-sm text-muted">
+                No question scores available.
+              </div>
+            )}
+          </div>
+        </motion.div>
+      </div>
+
+      <motion.div {...motionProps} className={`mt-6 ${cardClass}`}>
+        <div className="flex flex-col gap-3 border-b border-line pb-5 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h3 className="text-lg font-semibold text-fg">Question review</h3>
+            <p className="mt-2 text-sm text-muted">
+              Review one question at a time with focused feedback.
+            </p>
+          </div>
+
+          {hasQuestions && (
+            <div className="inline-flex items-center rounded-full bg-subtle px-3 py-1.5 text-sm font-medium text-muted">
+              {currentQuestionNumber} / {questionWiseScore.length}
+            </div>
+          )}
+        </div>
+
+        {hasQuestions ? (
+          <div className="pt-6">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div className="max-w-4xl">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted">
+                  Question {currentQuestionNumber}
+                </p>
+
+                <p className="mt-3 text-base font-semibold leading-8 text-fg sm:text-[17px]">
+                  {currentQuestion?.question || "Question not available"}
+                </p>
+              </div>
+
+              <div className="inline-flex items-center self-start rounded-full bg-primary-soft px-3 py-1.5 text-sm font-bold text-primary-text">
+                {formatScore(currentQuestion?.score)}/10
+              </div>
+            </div>
+
+            <div className="mt-8 rounded-xl border border-line bg-subtle p-5">
+              <div className="mb-3 flex items-center gap-2">
+                <FaCheckCircle className="text-success" aria-hidden="true" />
+                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-success">
+                  AI feedback
+                </p>
+              </div>
+
+              <p className="max-w-4xl text-sm leading-8 text-fg">
+                {currentQuestion?.feedback?.trim()
+                  ? currentQuestion.feedback
+                  : "No feedback available for this question."}
+              </p>
+            </div>
+
+            <div className="mt-8 flex items-center justify-between border-t border-line pt-5">
+              <button
+                type="button"
+                onClick={handlePrevQuestion}
+                disabled={safeQuestionIndex === 0}
+                className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-4 py-2 text-sm font-medium text-fg transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <FaChevronLeft size={12} aria-hidden="true" />
+                Previous
+              </button>
+
+              <button
+                type="button"
+                onClick={handleNextQuestion}
+                disabled={safeQuestionIndex === questionWiseScore.length - 1}
+                className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-fg transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Next
+                <FaChevronRight size={12} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="pt-6 text-sm text-muted">
+            No question-level breakdown is available for this report.
+          </div>
+        )}
+      </motion.div>
     </div>
   );
 }

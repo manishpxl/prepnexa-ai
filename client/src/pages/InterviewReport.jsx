@@ -2,136 +2,181 @@ import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import axios from "axios";
 import { FaArrowLeft, FaExclamationTriangle } from "react-icons/fa";
-import { ServerUrl } from "../App";
+import { ServerUrl } from "../config";
 import Step3Report from "../components/Step3Report";
+
+const getErrorMessage = (error) => {
+  const status = error?.response?.status;
+
+  if (status === 404) return "This interview report could not be found.";
+  if (status === 403) return "You do not have access to this report.";
+  if (status === 401) return "Please sign in again to view this report.";
+
+  return "We could not load this interview report. Please try again.";
+};
+
+function ReportSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading report">
+      <div className="mb-8 flex items-center gap-4">
+        <div className="rounded-full border border-line bg-surface p-3">
+          <FaArrowLeft className="text-muted" aria-hidden="true" />
+        </div>
+
+        <div>
+          <div className="h-7 w-56 animate-pulse rounded bg-subtle" />
+          <div className="mt-3 h-4 w-80 max-w-full animate-pulse rounded bg-subtle" />
+        </div>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="space-y-6">
+          <div className="animate-pulse rounded-2xl border border-line bg-surface p-8">
+            <div className="mx-auto h-24 w-24 rounded-full bg-subtle" />
+            <div className="mx-auto mt-5 h-4 w-32 rounded bg-subtle" />
+            <div className="mx-auto mt-3 h-3 w-44 rounded bg-subtle" />
+          </div>
+
+          <div className="animate-pulse rounded-2xl border border-line bg-surface p-8">
+            <div className="h-5 w-36 rounded bg-subtle" />
+            <div className="mt-5 space-y-4">
+              <div className="h-3 w-full rounded bg-subtle" />
+              <div className="h-3 w-full rounded bg-subtle" />
+              <div className="h-3 w-full rounded bg-subtle" />
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-6 lg:col-span-2">
+          <div className="animate-pulse rounded-2xl border border-line bg-surface p-8">
+            <div className="h-5 w-40 rounded bg-subtle" />
+            <div className="mt-6 h-64 rounded-xl bg-subtle" />
+          </div>
+
+          <div className="animate-pulse rounded-2xl border border-line bg-surface p-8">
+            <div className="h-5 w-44 rounded bg-subtle" />
+            <div className="mt-6 space-y-5">
+              <div className="h-24 rounded-xl bg-subtle" />
+              <div className="h-24 rounded-xl bg-subtle" />
+              <div className="h-24 rounded-xl bg-subtle" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function InterviewReport() {
   const { id } = useParams();
   const navigate = useNavigate();
 
-  const [report, setReport] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [errorMsg, setErrorMsg] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+  const [result, setResult] = useState({ key: null, report: null, error: "" });
+
+  const requestKey = `${id}:${reloadKey}`;
+  const loading = Boolean(id) && result.key !== requestKey;
+  const report = result.key === requestKey ? result.report : null;
+
+  let errorMsg = "";
+  if (!id) {
+    errorMsg = "Invalid report link.";
+  } else if (result.key === requestKey) {
+    errorMsg =
+      result.error ||
+      (report ? "" : "This interview report is empty or unavailable.");
+  }
 
   useEffect(() => {
+    if (!id) return undefined;
+
+    let ignore = false;
+    const currentKey = `${id}:${reloadKey}`;
+
     const fetchReport = async () => {
       try {
-        setLoading(true);
-        setErrorMsg("");
-
-        const result = await axios.get(
+        const response = await axios.get(
           `${ServerUrl}/api/interview/report/${id}`,
           { withCredentials: true }
         );
 
-        setReport(result.data);
+        if (!ignore) {
+          setResult({
+            key: currentKey,
+            report: response.data || null,
+            error: "",
+          });
+        }
       } catch (error) {
         console.error(error);
-        setErrorMsg("We could not load this interview report. Please try again.");
-      } finally {
-        setLoading(false);
+
+        if (!ignore) {
+          setResult({
+            key: currentKey,
+            report: null,
+            error: getErrorMessage(error),
+          });
+        }
       }
     };
 
-    if (id) {
-      fetchReport();
-    } else {
-      setLoading(false);
-      setErrorMsg("Invalid report link.");
-    }
-  }, [id]);
+    fetchReport();
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-emerald-50 px-4 py-10 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
-        <div className="mx-auto max-w-5xl">
-          <div className="mb-8 flex items-center gap-4">
-            <div className="rounded-full border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-              <FaArrowLeft className="text-slate-300 dark:text-slate-600" />
-            </div>
+    return () => {
+      ignore = true;
+    };
+  }, [id, reloadKey]);
 
-            <div>
-              <div className="h-7 w-56 animate-pulse rounded bg-slate-200 dark:bg-slate-700"></div>
-              <div className="mt-3 h-4 w-80 animate-pulse rounded bg-slate-100 dark:bg-slate-800"></div>
-            </div>
-          </div>
-
-          <div className="grid gap-6 lg:grid-cols-3">
-            <div className="space-y-6">
-              <div className="animate-pulse rounded-3xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-                <div className="mx-auto h-24 w-24 rounded-full bg-slate-100 dark:bg-slate-800"></div>
-                <div className="mx-auto mt-5 h-4 w-32 rounded bg-slate-200 dark:bg-slate-700"></div>
-                <div className="mx-auto mt-3 h-3 w-44 rounded bg-slate-100 dark:bg-slate-800"></div>
-              </div>
-
-              <div className="animate-pulse rounded-3xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-                <div className="h-5 w-36 rounded bg-slate-200 dark:bg-slate-700"></div>
-                <div className="mt-5 space-y-4">
-                  <div className="h-3 w-full rounded bg-slate-100 dark:bg-slate-800"></div>
-                  <div className="h-3 w-full rounded bg-slate-100 dark:bg-slate-800"></div>
-                  <div className="h-3 w-full rounded bg-slate-100 dark:bg-slate-800"></div>
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-6 lg:col-span-2">
-              <div className="animate-pulse rounded-3xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-                <div className="h-5 w-40 rounded bg-slate-200 dark:bg-slate-700"></div>
-                <div className="mt-6 h-64 rounded-2xl bg-slate-100 dark:bg-slate-800"></div>
-              </div>
-
-              <div className="animate-pulse rounded-3xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-                <div className="h-5 w-44 rounded bg-slate-200 dark:bg-slate-700"></div>
-                <div className="mt-6 space-y-5">
-                  <div className="h-24 rounded-2xl bg-slate-100 dark:bg-slate-800"></div>
-                  <div className="h-24 rounded-2xl bg-slate-100 dark:bg-slate-800"></div>
-                  <div className="h-24 rounded-2xl bg-slate-100 dark:bg-slate-800"></div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (errorMsg) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-50 via-white to-emerald-50 px-4 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
-        <div className="w-full max-w-lg rounded-[32px] border border-red-100 bg-white p-8 text-center shadow-xl dark:border-red-500/20 dark:bg-slate-900">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-red-50 text-red-500 dark:bg-red-500/10 dark:text-red-300">
-            <FaExclamationTriangle />
-          </div>
-
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-            Unable to load report
-          </h1>
-
-          <p className="mt-3 text-sm leading-relaxed text-slate-500 dark:text-slate-400">
-            {errorMsg}
-          </p>
-
-          <div className="mt-6 flex flex-wrap justify-center gap-3">
-            <button
-              onClick={() => navigate("/history")}
-              className="rounded-full bg-slate-900 px-6 py-3 text-sm font-semibold text-white transition hover:bg-black dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200"
+  return (
+    <div className="min-h-screen bg-app px-4 py-8 text-fg sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-6xl">
+        {loading ? (
+          <ReportSkeleton />
+        ) : errorMsg ? (
+          <div className="flex min-h-[60vh] items-center justify-center">
+            <div
+              role="alert"
+              className="w-full max-w-lg rounded-2xl border border-line bg-surface p-8 text-center"
             >
-              Back to history
-            </button>
+              <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-xl bg-error-soft text-error">
+                <FaExclamationTriangle aria-hidden="true" />
+              </div>
 
-            <button
-              onClick={() => window.location.reload()}
-              className="rounded-full border border-slate-300 bg-white px-6 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-            >
-              Try again
-            </button>
+              <h1 className="text-2xl font-semibold text-fg">
+                Unable to load report
+              </h1>
+
+              <p className="mt-3 text-sm leading-relaxed text-muted">
+                {errorMsg}
+              </p>
+
+              <div className="mt-6 flex flex-wrap justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => navigate("/history")}
+                  className="rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-primary-fg transition-colors hover:bg-primary-hover"
+                >
+                  Back to history
+                </button>
+
+                {id && (
+                  <button
+                    type="button"
+                    onClick={() => setReloadKey((key) => key + 1)}
+                    className="rounded-xl border border-line bg-surface px-6 py-3 text-sm font-semibold text-fg transition-colors hover:bg-subtle"
+                  >
+                    Try again
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
+        ) : (
+          <Step3Report report={report} />
+        )}
       </div>
-    );
-  }
-
-  return <Step3Report report={report} />;
+    </div>
+  );
 }
 
 export default InterviewReport;

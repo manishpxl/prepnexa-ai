@@ -2,71 +2,141 @@ import React, { useState } from "react";
 import { FaArrowLeft, FaCheckCircle } from "react-icons/fa";
 import { BsStars, BsLightningCharge, BsShieldCheck } from "react-icons/bs";
 import { useNavigate } from "react-router-dom";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import axios from "axios";
-import { useDispatch } from "react-redux";
-import { ServerUrl } from "../App";
+import { useDispatch, useSelector } from "react-redux";
+import { ServerUrl } from "../config";
 import { setUserData } from "../redux/userSlice";
+
+const RAZORPAY_SCRIPT_URL = "https://checkout.razorpay.com/v1/checkout.js";
+
+// Must match the default `credits` value in server/models/user.model.js.
+const FREE_SIGNUP_CREDITS = 250;
+
+const plans = [
+  {
+    id: "free",
+    name: "Free",
+    price: "₹0",
+    credits: FREE_SIGNUP_CREDITS,
+    description: "Every new account starts with free credits.",
+    features: [
+      `${FREE_SIGNUP_CREDITS} interview credits on signup`,
+      "AI feedback on your answers",
+      "Interview reports and history",
+    ],
+    included: true,
+  },
+  {
+    id: "starter",
+    name: "Starter Pack",
+    price: "₹50",
+    credits: 200,
+    rate: "₹0.25 per credit",
+    description: "A simple pack for more interview attempts.",
+    features: [
+      "200 interview credits",
+      "AI feedback on your answers",
+      "Interview reports and history",
+    ],
+  },
+  {
+    id: "pro",
+    name: "Pro Pack",
+    price: "₹100",
+    credits: 500,
+    rate: "₹0.20 per credit",
+    description: "Best value for regular interview practice.",
+    features: [
+      "500 interview credits",
+      "AI feedback on your answers",
+      "Interview reports and history",
+    ],
+    badge: "Best value",
+  },
+];
+
+const highlights = [
+  {
+    icon: <BsLightningCharge size={18} aria-hidden="true" />,
+    title: "Credits added after payment",
+    desc: "Credits appear in your account once your payment is verified.",
+  },
+  {
+    icon: <BsShieldCheck size={18} aria-hidden="true" />,
+    title: "Razorpay checkout",
+    desc: "Payments are handled by Razorpay. Price and credits are set on the server.",
+  },
+  {
+    icon: <BsStars size={18} aria-hidden="true" />,
+    title: "Practice at your pace",
+    desc: "Pick a pack based on how often you want to practice.",
+  },
+];
+
+const loadRazorpayScript = () =>
+  new Promise((resolve) => {
+    if (window.Razorpay) {
+      resolve(true);
+      return;
+    }
+
+    // Remove any earlier tag so a failed load can be retried cleanly.
+    document
+      .querySelectorAll(`script[src="${RAZORPAY_SCRIPT_URL}"]`)
+      .forEach((node) => node.remove());
+
+    const script = document.createElement("script");
+    script.src = RAZORPAY_SCRIPT_URL;
+    script.async = true;
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+
+const getButtonLabel = (plan, currentPlan, isLoading) => {
+  if (isLoading) return "Processing...";
+  if (plan.id === currentPlan) return "Buy again";
+  if (plan.id === "pro" && currentPlan === "starter") return "Upgrade to Pro";
+  return `Buy ${plan.name}`;
+};
 
 function Pricing() {
   const navigate = useNavigate();
   const dispatch = useDispatch();
+  const reduceMotion = useReducedMotion();
+  const userData = useSelector((state) => state.user.userData);
 
-  const [selectedPlan, setSelectedPlan] = useState("pro");
   const [loadingPlan, setLoadingPlan] = useState(null);
   const [errorMsg, setErrorMsg] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
 
-  const plans = [
-    {
-      id: "free",
-      name: "Free",
-      price: "₹0",
-      credits: 100,
-      description:
-        "A starter option for trying the platform and basic interview practice.",
-      features: [
-        "100 AI interview credits",
-        "Basic performance report",
-        "Voice interview access",
-        "Limited history tracking",
-      ],
-      default: true,
-    },
-    {
-      id: "starter",
-      name: "Starter Pack",
-      price: "₹50",
-      credits: 200,
-      description:
-        "A simple pack for more interview attempts and better preparation.",
-      features: [
-        "200 AI interview credits",
-        "Detailed feedback",
-        "Performance analytics",
-        "Full interview history",
-      ],
-    },
-    {
-      id: "pro",
-      name: "Pro Pack",
-      price: "₹100",
-      credits: 500,
-      description:
-        "Built for serious preparation with better value and more interview practice.",
-      features: [
-        "500 AI interview credits",
-        "Advanced AI feedback",
-        "Skill trend analysis",
-        "Priority AI processing",
-      ],
-      badge: "Best Value",
-    },
-  ];
+  const currentPlan = userData?.plan || "free";
+  const credits = userData?.credits;
 
   const handlePayment = async (plan) => {
+    setLoadingPlan(plan.id);
+    setErrorMsg("");
+    setSuccessMsg("");
+
     try {
-      setLoadingPlan(plan.id);
-      setErrorMsg("");
+      const razorpayKey = import.meta.env.VITE_RAZORPAY_KEY_ID;
+
+      if (!razorpayKey) {
+        setErrorMsg("Payments are not configured right now. Please try later.");
+        setLoadingPlan(null);
+        return;
+      }
+
+      const scriptLoaded = await loadRazorpayScript();
+
+      if (!scriptLoaded) {
+        setErrorMsg(
+          "Unable to load the payment window. Check your connection and try again."
+        );
+        setLoadingPlan(null);
+        return;
+      }
 
       const result = await axios.post(
         `${ServerUrl}/api/payment/order`,
@@ -75,192 +145,233 @@ function Pricing() {
       );
 
       const options = {
-        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
+        key: razorpayKey,
         amount: result.data.amount,
         currency: result.data.currency,
-        name: "Prepnexa AI",
+        name: "PrepNexa AI",
         description: `${result.data.planName} - ${result.data.credits} Credits`,
         order_id: result.data.id,
-        handler: async function (response) {
-          const verifyPay = await axios.post(
-            `${ServerUrl}/api/payment/verify`,
-            response,
-            { withCredentials: true }
-          );
+        handler: async (response) => {
+          try {
+            const verifyPay = await axios.post(
+              `${ServerUrl}/api/payment/verify`,
+              response,
+              { withCredentials: true }
+            );
 
-          dispatch(setUserData(verifyPay.data.user));
-          alert("Payment successful. Credits added to your account.");
-          navigate("/");
+            dispatch(setUserData(verifyPay.data.user));
+            setSuccessMsg("Payment successful. Credits added to your account.");
+          } catch (error) {
+            console.error(error);
+            setErrorMsg(
+              "Your payment was received, but we could not confirm it yet. Please do not pay again. Refresh this page to check your credits."
+            );
+          } finally {
+            setLoadingPlan(null);
+          }
         },
-        theme: {
-          color: "#10b981",
+        modal: {
+          ondismiss: () => setLoadingPlan(null),
         },
       };
 
       const rzp = new window.Razorpay(options);
+
+      rzp.on("payment.failed", (failure) => {
+        setErrorMsg(
+          failure?.error?.description || "Payment failed. Please try again."
+        );
+        setLoadingPlan(null);
+      });
+
       rzp.open();
     } catch (error) {
       console.error(error);
       setErrorMsg(
         error?.response?.data?.message ||
-        "Unable to start payment right now. Please try again."
+          "Unable to start payment right now. Please try again."
       );
-    } finally {
       setLoadingPlan(null);
     }
   };
 
+  const isBusy = loadingPlan !== null;
+
   return (
-    <div className="min-h-screen bg-slate-50 px-6 py-16 text-slate-900 transition-colors duration-300 dark:bg-[#0b0f14] dark:text-white">
-      <div className="mx-auto max-w-6xl">
-        <div className="mb-14 flex items-start gap-4">
+    <div className="relative min-h-screen overflow-x-clip bg-app px-4 py-14 text-fg sm:px-6">
+      <div
+        className="pointer-events-none absolute -top-24 left-1/2 h-64 w-[36rem] max-w-full -translate-x-1/2 rounded-full bg-primary/10 blur-3xl"
+        aria-hidden="true"
+      />
+
+      <div className="relative mx-auto max-w-6xl">
+        <div className="mb-12 flex items-start gap-4">
           <button
+            type="button"
             onClick={() => navigate("/")}
-            className="mt-2 rounded-full border border-slate-200 bg-white p-3 text-slate-700 transition hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-white dark:hover:bg-white/10"
+            aria-label="Back to home"
+            className="mt-1 shrink-0 rounded-full border border-line bg-surface p-3 text-muted transition-colors hover:bg-subtle hover:text-fg"
           >
-            <FaArrowLeft />
+            <FaArrowLeft aria-hidden="true" />
           </button>
 
           <div className="w-full text-center">
-            <div className="mb-4 inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-medium text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">
-              Prepnexa AI credit plans
+            <div className="mb-4 inline-flex items-center rounded-full bg-primary-soft px-4 py-1.5 text-sm font-medium text-primary-text">
+              PrepNexa AI credit plans
             </div>
 
-            <h1 className="text-4xl font-bold text-slate-900 dark:text-white">
+            <h1 className="text-3xl font-bold tracking-tight text-fg sm:text-4xl">
               Choose your plan
             </h1>
-            <p className="mx-auto mt-3 max-w-2xl text-lg text-slate-500 dark:text-slate-400">
-              Flexible credit packs for interview practice, smarter feedback,
-              and consistent improvement.
+            <p className="mx-auto mt-3 max-w-2xl text-base text-muted sm:text-lg">
+              One-time credit packs for interview practice. No subscription.
             </p>
+
+            {typeof credits === "number" && (
+              <p className="mt-4 text-sm text-muted">
+                Your balance:{" "}
+                <span className="font-semibold text-fg">{credits} credits</span>
+              </p>
+            )}
           </div>
         </div>
 
         <div className="mb-10 grid gap-4 md:grid-cols-3">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-white/5">
-            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300">
-              <BsLightningCharge size={18} />
+          {highlights.map((item) => (
+            <div
+              key={item.title}
+              className="rounded-2xl border border-line bg-surface p-5"
+            >
+              <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-primary-soft text-primary-text">
+                {item.icon}
+              </div>
+              <h2 className="font-semibold text-fg">{item.title}</h2>
+              <p className="mt-2 text-sm text-muted">{item.desc}</p>
             </div>
-            <h3 className="font-semibold text-slate-900 dark:text-white">
-              Instant access
-            </h3>
-            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-              Buy credits quickly and continue your interview preparation without delays.
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-white/5">
-            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300">
-              <BsShieldCheck size={18} />
-            </div>
-            <h3 className="font-semibold text-slate-900 dark:text-white">
-              Secure payment flow
-            </h3>
-            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-              Razorpay-powered checkout for a simple and reliable purchase experience.
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-white/5">
-            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300">
-              <BsStars size={18} />
-            </div>
-            <h3 className="font-semibold text-slate-900 dark:text-white">
-              Practice at your pace
-            </h3>
-            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-              Pick a plan based on how often you want to practice and review reports.
-            </p>
-          </div>
+          ))}
         </div>
 
-        {errorMsg && (
-          <div className="mb-8 rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-600 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
-            {errorMsg}
-          </div>
-        )}
+        <div aria-live="polite">
+          {errorMsg && (
+            <div
+              role="alert"
+              className="mb-8 rounded-xl bg-error-soft px-5 py-4 text-sm text-error"
+            >
+              {errorMsg}
+            </div>
+          )}
 
-        <div className="grid max-w-6xl gap-8 md:grid-cols-2 lg:grid-cols-3">
+          {successMsg && (
+            <div className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-success-soft px-5 py-4 text-sm text-success">
+              <span>{successMsg}</span>
+              <button
+                type="button"
+                onClick={() => navigate("/")}
+                className="rounded-lg bg-success px-4 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+              >
+                Go to home
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
           {plans.map((plan) => {
-            const isSelected = selectedPlan === plan.id;
+            const isCurrent = plan.id === currentPlan;
+            const featured = Boolean(plan.badge);
+            const isLoading = loadingPlan === plan.id;
 
             return (
               <motion.div
                 key={plan.id}
-                whileHover={!plan.default ? { y: -4 } : {}}
-                onClick={() => !plan.default && setSelectedPlan(plan.id)}
-                className={`relative rounded-[28px] border p-8 transition-all duration-300 ${isSelected
-                    ? "border-emerald-500 bg-white shadow-2xl dark:bg-white/10"
-                    : "border-slate-200 bg-white dark:border-white/10 dark:bg-white/5"
-                  } ${plan.default ? "cursor-default" : "cursor-pointer"}`}
+                whileHover={reduceMotion || plan.included ? undefined : { y: -3 }}
+                className={`relative flex flex-col rounded-2xl border bg-surface p-8 ${
+                  isCurrent
+                    ? "border-primary ring-2 ring-primary/30"
+                    : featured
+                      ? "border-primary/60"
+                      : "border-line"
+                }`}
               >
-                {plan.badge && (
-                  <div className="absolute right-6 top-6 rounded-full bg-emerald-600 px-4 py-1 text-xs font-medium text-white shadow">
-                    {plan.badge}
-                  </div>
-                )}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-xl font-semibold text-fg">{plan.name}</h2>
 
-                {plan.default && (
-                  <div className="absolute right-6 top-6 rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600 dark:bg-white/10 dark:text-slate-300">
-                    Included
-                  </div>
-                )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isCurrent && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-fg">
+                        <FaCheckCircle aria-hidden="true" />
+                        Current plan
+                      </span>
+                    )}
 
-                <h3 className="text-xl font-semibold text-slate-900 dark:text-white">
-                  {plan.name}
-                </h3>
+                    {plan.badge && (
+                      <span className="rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary-text">
+                        {plan.badge}
+                      </span>
+                    )}
+
+                    {plan.included && !isCurrent && (
+                      <span className="rounded-full bg-subtle px-3 py-1 text-xs font-medium text-muted">
+                        Included
+                      </span>
+                    )}
+                  </div>
+                </div>
 
                 <div className="mt-4">
-                  <span className="text-4xl font-bold text-emerald-600 dark:text-emerald-400">
+                  <span className="text-4xl font-bold tracking-tight text-fg">
                     {plan.price}
                   </span>
-                  <p className="mt-1 text-slate-500 dark:text-slate-400">
-                    {plan.credits} Credits
+                  <p className="mt-1 text-sm text-muted">
+                    {plan.credits} credits
+                    {plan.rate ? ` · ${plan.rate}` : ""}
                   </p>
                 </div>
 
-                <p className="mt-4 text-sm leading-relaxed text-slate-500 dark:text-slate-400">
+                <p className="mt-4 text-sm leading-relaxed text-muted">
                   {plan.description}
                 </p>
 
-                <div className="mt-6 space-y-3">
-                  {plan.features.map((feature, i) => (
-                    <div key={i} className="flex items-start gap-3">
-                      <FaCheckCircle className="mt-0.5 text-sm text-emerald-500 dark:text-emerald-400" />
-                      <span className="text-sm text-slate-700 dark:text-slate-300">
-                        {feature}
-                      </span>
-                    </div>
+                <ul className="mt-6 flex-1 space-y-3">
+                  {plan.features.map((feature) => (
+                    <li key={feature} className="flex items-start gap-3">
+                      <FaCheckCircle
+                        aria-hidden="true"
+                        className="mt-0.5 shrink-0 text-sm text-success"
+                      />
+                      <span className="text-sm text-fg">{feature}</span>
+                    </li>
                   ))}
-                </div>
+                </ul>
 
-                {!plan.default && (
+                {plan.included ? (
+                  <div className="mt-8 w-full rounded-xl bg-subtle py-3 text-center text-sm font-medium text-muted">
+                    {isCurrent ? "Your current plan" : "Free with every account"}
+                  </div>
+                ) : (
                   <button
-                    disabled={loadingPlan === plan.id}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (!isSelected) {
-                        setSelectedPlan(plan.id);
-                      } else {
-                        handlePayment(plan);
-                      }
-                    }}
-                    className={`mt-8 w-full rounded-2xl py-3 font-semibold transition ${isSelected
-                        ? "bg-emerald-600 text-white hover:bg-emerald-700"
-                        : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15"
-                      } disabled:cursor-not-allowed disabled:opacity-70`}
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => handlePayment(plan)}
+                    aria-busy={isLoading}
+                    className={`mt-8 w-full rounded-xl py-3 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                      featured || isCurrent
+                        ? "bg-primary text-primary-fg hover:bg-primary-hover"
+                        : "border border-line bg-surface text-fg hover:bg-subtle"
+                    }`}
                   >
-                    {loadingPlan === plan.id
-                      ? "Processing..."
-                      : isSelected
-                        ? "Proceed to pay"
-                        : "Select plan"}
+                    {getButtonLabel(plan, currentPlan, isLoading)}
                   </button>
                 )}
               </motion.div>
             );
           })}
         </div>
+
+        <p className="mt-8 text-center text-xs text-muted">
+          Payments are processed securely by Razorpay. Credits are added to your
+          account after your payment is verified.
+        </p>
       </div>
     </div>
   );

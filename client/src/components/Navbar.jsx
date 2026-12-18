@@ -1,65 +1,107 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { motion } from "motion/react";
-import { BsRobot, BsCoin, BsMoonStars, BsSun } from "react-icons/bs";
+import { BsCoin, BsMoonStars, BsSun, BsList, BsX } from "react-icons/bs";
 import { HiOutlineLogout } from "react-icons/hi";
-import { FaUserAstronaut, FaHistory } from "react-icons/fa";
-import { useNavigate } from "react-router-dom";
+import { FaHistory } from "react-icons/fa";
+import { useLocation, useNavigate } from "react-router-dom";
 import axios from "axios";
-import { ServerUrl } from "../App";
+import { ServerUrl } from "../config";
 import { setUserData } from "../redux/userSlice";
 import AuthModel from "./AuthModel";
+import Logo from "./Logo";
+
+const THEME_KEY = "theme";
+
+const NAV_LINKS = [
+  { label: "Interview", path: "/interview" },
+  { label: "History", path: "/history" },
+  { label: "Pricing", path: "/pricing" },
+];
+
+const PLAN_LABELS = { free: "Free", starter: "Starter", pro: "Pro" };
+
+const getInitialDarkMode = () => {
+  try {
+    const stored = localStorage.getItem(THEME_KEY);
+    if (stored === "dark") return true;
+    if (stored === "light") return false;
+  } catch {
+    // Storage may be unavailable (private mode); fall back to system preference.
+  }
+  return window.matchMedia("(prefers-color-scheme: dark)").matches;
+};
+
+const menuItemClass =
+  "flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-colors";
 
 function Navbar() {
   const { userData } = useSelector((state) => state.user);
   const [showCreditPopup, setShowCreditPopup] = useState(false);
   const [showUserPopup, setShowUserPopup] = useState(false);
+  const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
-  const [darkMode, setDarkMode] = useState(false);
+  const [darkMode, setDarkMode] = useState(getInitialDarkMode);
 
   const navigate = useNavigate();
+  const location = useLocation();
   const dispatch = useDispatch();
-  const navbarRef = useRef(null);
+  const headerRef = useRef(null);
+
+  const planLabel = PLAN_LABELS[userData?.plan || "free"] || "Free";
+  const userInitial = userData?.name?.charAt(0)?.toUpperCase() || "U";
 
   useEffect(() => {
-    const storedTheme = localStorage.getItem("theme");
-
-    if (storedTheme === "dark") {
-      document.documentElement.classList.add("dark");
-      setDarkMode(true);
-    } else if (storedTheme === "light") {
-      document.documentElement.classList.remove("dark");
-      setDarkMode(false);
-    } else {
-      const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-      document.documentElement.classList.toggle("dark", prefersDark);
-      setDarkMode(prefersDark);
-    }
-  }, []);
+    document.documentElement.classList.toggle("dark", darkMode);
+  }, [darkMode]);
 
   useEffect(() => {
+    const closeAll = () => {
+      setShowCreditPopup(false);
+      setShowUserPopup(false);
+      setShowMobileMenu(false);
+    };
+
     const handleOutsideClick = (event) => {
-      if (!navbarRef.current?.contains(event.target)) {
-        setShowCreditPopup(false);
-        setShowUserPopup(false);
-      }
+      if (!headerRef.current?.contains(event.target)) closeAll();
+    };
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") closeAll();
     };
 
     document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("touchstart", handleOutsideClick);
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("touchstart", handleOutsideClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, []);
 
   const toggleDarkMode = () => {
     const nextDark = !darkMode;
     setDarkMode(nextDark);
 
-    if (nextDark) {
-      document.documentElement.classList.add("dark");
-      localStorage.setItem("theme", "dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-      localStorage.setItem("theme", "light");
+    try {
+      localStorage.setItem(THEME_KEY, nextDark ? "dark" : "light");
+    } catch {
+      // Theme still changes for this session if storage is unavailable.
     }
+  };
+
+  const goTo = (path) => {
+    setShowCreditPopup(false);
+    setShowUserPopup(false);
+    setShowMobileMenu(false);
+
+    if (!userData) {
+      setShowAuth(true);
+      return;
+    }
+
+    navigate(path);
   };
 
   const handleLogout = async () => {
@@ -78,142 +120,202 @@ function Navbar() {
   };
 
   const handleCreditClick = () => {
-    if (!userData) {
-      setShowAuth(true);
-      return;
-    }
-
     setShowCreditPopup((prev) => !prev);
     setShowUserPopup(false);
+    setShowMobileMenu(false);
   };
 
   const handleUserClick = () => {
-    if (!userData) {
-      setShowAuth(true);
-      return;
-    }
-
     setShowUserPopup((prev) => !prev);
     setShowCreditPopup(false);
+    setShowMobileMenu(false);
   };
-
-  const userInitial = userData?.name?.charAt(0)?.toUpperCase() || "U";
 
   return (
     <>
-      <div className="sticky top-0 z-50 flex justify-center bg-[#f5f7fb]/80 px-4 pt-5 backdrop-blur-md dark:bg-slate-950/80">
-        <motion.div
-          ref={navbarRef}
-          initial={{ opacity: 0, y: -24 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35 }}
-          className="relative flex w-full max-w-6xl items-center justify-between rounded-[24px] border border-emerald-100 bg-white/95 px-4 py-4 shadow-[0_10px_30px_rgba(16,24,40,0.08)] md:px-6 dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-[0_10px_30px_rgba(0,0,0,0.35)]"
-        >
-          <button
-            onClick={() => navigate("/")}
-            className="flex items-center gap-3 text-left"
-            aria-label="Go to homepage"
-          >
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-500 text-white shadow-md">
-              <BsRobot size={18} />
-            </div>
-
-            <div className="hidden md:block">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-emerald-600 dark:text-emerald-400">
-                AI Interview Platform
-              </p>
-              <h1 className="text-lg font-bold text-gray-900 dark:text-white">
-                Prepnexa AI
-              </h1>
-            </div>
-          </button>
-
-          <div className="relative flex items-center gap-3 md:gap-4">
+      <header
+        ref={headerRef}
+        className="sticky top-0 z-50 border-b border-line bg-app/80 backdrop-blur-md"
+      >
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+          <div className="flex items-center gap-8">
             <button
-              onClick={toggleDarkMode}
-              aria-label="Toggle dark mode"
-              className="flex h-11 w-11 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-700 transition hover:bg-gray-100 dark:border-slate-700 dark:bg-slate-800 dark:text-yellow-300 dark:hover:bg-slate-700"
+              type="button"
+              onClick={() => {
+                setShowMobileMenu(false);
+                navigate("/");
+              }}
+              className="rounded-lg"
+              aria-label="PrepNexa AI home"
             >
-              {darkMode ? <BsSun size={18} /> : <BsMoonStars size={18} />}
+              <Logo size={34} />
             </button>
 
-            <div className="relative">
-              <button
-                onClick={handleCreditClick}
-                aria-label="Open credits menu"
-                aria-haspopup="dialog"
-                aria-expanded={showCreditPopup}
-                className="flex items-center gap-2 rounded-full border border-emerald-100 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/40"
-              >
-                <BsCoin size={18} />
-                <span>{userData?.credits ?? 0}</span>
-              </button>
+            <nav aria-label="Main" className="hidden items-center gap-1 md:flex">
+              {NAV_LINKS.map((link) => {
+                const active = location.pathname === link.path;
 
-              {showCreditPopup && (
-                <div className="absolute right-0 z-50 mt-3 w-72 rounded-2xl border border-gray-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-                  <p className="mb-2 text-sm font-semibold text-gray-900 dark:text-white">
-                    Credit balance
-                  </p>
-                  <p className="mb-4 text-sm leading-6 text-gray-600 dark:text-slate-300">
-                    Use credits to unlock interview sessions, practice rounds, and detailed AI feedback.
-                  </p>
+                return (
                   <button
-                    onClick={() => {
-                      setShowCreditPopup(false);
-                      navigate("/pricing");
-                    }}
-                    className="w-full rounded-xl bg-gray-900 py-2.5 text-sm font-medium text-white transition hover:bg-black dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+                    key={link.path}
+                    type="button"
+                    onClick={() => goTo(link.path)}
+                    aria-current={active ? "page" : undefined}
+                    className={`rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                      active
+                        ? "bg-primary-soft text-primary-text"
+                        : "text-muted hover:bg-subtle hover:text-fg"
+                    }`}
                   >
-                    Buy credits
+                    {link.label}
                   </button>
-                </div>
-              )}
-            </div>
-
-            <div className="relative">
-              <button
-                onClick={handleUserClick}
-                aria-label="Open user menu"
-                aria-haspopup="menu"
-                aria-expanded={showUserPopup}
-                className="flex h-11 w-11 items-center justify-center rounded-full bg-gray-900 text-sm font-semibold text-white shadow-sm dark:bg-slate-100 dark:text-slate-900"
-              >
-                {userData ? userInitial : <FaUserAstronaut size={15} />}
-              </button>
-
-              {showUserPopup && (
-                <div className="absolute right-0 z-50 mt-3 w-64 rounded-2xl border border-gray-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-                  <p className="mb-1 text-sm font-semibold text-gray-900 dark:text-white">
-                    {userData?.name}
-                  </p>
-                  <p className="mb-4 text-xs text-gray-500 dark:text-slate-400">
-                    Manage your account, credits, and interview activity
-                  </p>
-
-                  <button
-                    onClick={() => {
-                      setShowUserPopup(false);
-                      navigate("/history");
-                    }}
-                    className="mb-2 flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm text-gray-700 transition hover:bg-gray-50 hover:text-black dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
-                  >
-                    <FaHistory size={14} />
-                    Interview History
-                  </button>
-
-                  <button
-                    onClick={handleLogout}
-                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm text-red-500 transition hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
-                  >
-                    <HiOutlineLogout size={16} />
-                    Logout
-                  </button>
-                </div>
-              )}
-            </div>
+                );
+              })}
+            </nav>
           </div>
-        </motion.div>
-      </div>
+
+          <div className="flex items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={toggleDarkMode}
+              aria-label={
+                darkMode ? "Switch to light mode" : "Switch to dark mode"
+              }
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-surface text-muted transition-colors hover:bg-subtle hover:text-fg"
+            >
+              {darkMode ? (
+                <BsSun size={16} aria-hidden="true" />
+              ) : (
+                <BsMoonStars size={16} aria-hidden="true" />
+              )}
+            </button>
+
+            {userData ? (
+              <>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={handleCreditClick}
+                    aria-label={`Credits: ${userData?.credits ?? 0}. Open credits menu`}
+                    aria-haspopup="true"
+                    aria-expanded={showCreditPopup}
+                    className="flex h-9 items-center gap-2 rounded-lg bg-primary-soft px-3 text-sm font-semibold text-primary-text transition-opacity hover:opacity-80"
+                  >
+                    <BsCoin size={15} aria-hidden="true" />
+                    <span>{userData?.credits ?? 0}</span>
+                  </button>
+
+                  {showCreditPopup && (
+                    <div className="absolute right-0 z-50 mt-3 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-line bg-surface p-5 shadow-xl">
+                      <div className="mb-2 flex items-center justify-between">
+                        <p className="text-sm font-semibold text-fg">
+                          Credit balance
+                        </p>
+                        <span className="rounded-full bg-subtle px-2.5 py-0.5 text-xs font-medium text-muted">
+                          {planLabel} plan
+                        </span>
+                      </div>
+                      <p className="mb-4 text-sm leading-6 text-muted">
+                        You have {userData?.credits ?? 0} credits. Credits are
+                        used to start interview sessions.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => goTo("/pricing")}
+                        className="w-full rounded-lg bg-primary py-2.5 text-sm font-medium text-primary-fg transition-colors hover:bg-primary-hover"
+                      >
+                        Buy credits
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={handleUserClick}
+                    aria-label="Open user menu"
+                    aria-haspopup="true"
+                    aria-expanded={showUserPopup}
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-fg"
+                  >
+                    {userInitial}
+                  </button>
+
+                  {showUserPopup && (
+                    <div className="absolute right-0 z-50 mt-3 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-line bg-surface p-4 shadow-xl">
+                      <p className="mb-1 truncate text-sm font-semibold text-fg">
+                        {userData?.name}
+                      </p>
+                      <p className="mb-4 truncate text-xs text-muted">
+                        {userData?.email}
+                      </p>
+
+                      <button
+                        type="button"
+                        onClick={() => goTo("/history")}
+                        className={`${menuItemClass} mb-1 text-fg hover:bg-subtle`}
+                      >
+                        <FaHistory size={14} aria-hidden="true" />
+                        Interview History
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleLogout}
+                        className={`${menuItemClass} text-error hover:bg-error-soft`}
+                      >
+                        <HiOutlineLogout size={16} aria-hidden="true" />
+                        Logout
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowAuth(true)}
+                className="h-9 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg transition-colors hover:bg-primary-hover"
+              >
+                Sign in
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowMobileMenu((prev) => !prev);
+                setShowCreditPopup(false);
+                setShowUserPopup(false);
+              }}
+              aria-label={showMobileMenu ? "Close menu" : "Open menu"}
+              aria-expanded={showMobileMenu}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-surface text-fg md:hidden"
+            >
+              {showMobileMenu ? <BsX size={22} /> : <BsList size={20} />}
+            </button>
+          </div>
+        </div>
+
+        {showMobileMenu && (
+          <nav
+            aria-label="Mobile"
+            className="border-t border-line bg-surface px-4 py-3 md:hidden"
+          >
+            {NAV_LINKS.map((link) => (
+              <button
+                key={link.path}
+                type="button"
+                onClick={() => goTo(link.path)}
+                className="block w-full rounded-lg px-3 py-3 text-left text-sm font-medium text-fg hover:bg-subtle"
+              >
+                {link.label}
+              </button>
+            ))}
+          </nav>
+        )}
+      </header>
 
       {showAuth && <AuthModel onClose={() => setShowAuth(false)} />}
     </>

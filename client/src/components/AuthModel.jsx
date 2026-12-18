@@ -1,98 +1,111 @@
 import React, { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useSelector } from "react-redux";
 import { FaTimes } from "react-icons/fa";
 import Auth from "../pages/Auth";
 
-function AuthModel({ onClose }) {
+const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "button:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  '[tabindex]:not([tabindex="-1"])',
+].join(",");
 
+function AuthModel({ onClose }) {
   const { userData } = useSelector((state) => state.user);
 
   const modalRef = useRef(null);
+  const closeButtonRef = useRef(null);
+  const onCloseRef = useRef(onClose);
 
   useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
+  // Close automatically once the user is logged in.
+  useEffect(() => {
     if (userData) {
-      onClose();
+      onCloseRef.current();
     }
-
-  }, [userData, onClose]);
+  }, [userData]);
 
   useEffect(() => {
+    const previouslyFocused = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+
+    document.body.style.overflow = "hidden";
+    closeButtonRef.current?.focus();
 
     const handleKeyDown = (event) => {
-
       if (event.key === "Escape") {
-        onClose();
+        onCloseRef.current();
+        return;
       }
 
+      if (event.key !== "Tab" || !modalRef.current) return;
+
+      const focusable = modalRef.current.querySelectorAll(FOCUSABLE_SELECTOR);
+      if (focusable.length === 0) return;
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
 
     document.addEventListener("keydown", handleKeyDown);
 
-    document.body.style.overflow = "hidden";
-
     return () => {
-
       document.removeEventListener("keydown", handleKeyDown);
-
-      document.body.style.overflow = "auto";
-
+      document.body.style.overflow = previousOverflow;
+      if (previouslyFocused instanceof HTMLElement) {
+        previouslyFocused.focus();
+      }
     };
+  }, []);
 
-  }, [onClose]);
-
-  const handleOverlayClick = (event) => {
-
-    if (
-      modalRef.current &&
-      !modalRef.current.contains(event.target)
-    ) {
-      onClose();
+  const handleOverlayMouseDown = (event) => {
+    if (event.target === event.currentTarget) {
+      onCloseRef.current();
     }
-
   };
 
-  return (
-
+  return createPortal(
     <div
-      onClick={handleOverlayClick}
-      className="fixed inset-0 z-[999] flex items-center justify-center bg-slate-950/50 px-4 py-6 backdrop-blur-sm"
+      onMouseDown={handleOverlayMouseDown}
+      className="fixed inset-0 z-[999] flex items-center justify-center bg-black/60 px-4 py-6"
     >
-
-      {/* MODAL */}
-
       <div
         ref={modalRef}
-        className="relative w-full max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl transition-colors duration-300 dark:border-slate-800 dark:bg-slate-900"
+        className="relative w-full max-w-md overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl"
         role="dialog"
         aria-modal="true"
-        aria-label="Authentication modal"
+        aria-label="Sign in to PrepNexa AI"
       >
-
-        {/* CLOSE BUTTON */}
-
         <button
-          onClick={onClose}
-          aria-label="Close authentication modal"
-          className="absolute right-4 top-4 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-gray-100 text-gray-500 transition hover:bg-gray-200 hover:text-black dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-white"
+          ref={closeButtonRef}
+          type="button"
+          onClick={() => onCloseRef.current()}
+          aria-label="Close sign in dialog"
+          className="absolute right-4 top-4 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-subtle text-muted transition-colors hover:text-fg"
         >
-
-          <FaTimes size={13} />
-
+          <FaTimes size={13} aria-hidden="true" />
         </button>
 
-        {/* CONTENT */}
-
         <div className="max-h-[90vh] overflow-y-auto">
-
           <Auth isModel={true} />
-
         </div>
-
       </div>
-
-    </div>
-
+    </div>,
+    document.body
   );
 }
 

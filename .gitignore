@@ -1,0 +1,42 @@
+# Dependencies
+node_modules/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Build files
+dist/
+build/
+dist-ssr/
+
+# Logs
+logs/
+*.log
+
+# Cache
+.cache/
+.vite/
+coverage/
+.eslintcache
+
+# Editor files
+.vscode/
+.idea/
+
+# System files
+.DS_Store
+Thumbs.db
+
+# Private credentials
+*.pem
+*.key
+*.p12
+serviceAccountKey.json
+firebase-adminsdk*.json
+
+# User uploads
+uploads/
+temp/
+tmp/
