@@ -1,6 +1,10 @@
 import React, { useState } from "react";
 import { FaArrowLeft, FaCheckCircle } from "react-icons/fa";
-import { BsStars, BsLightningCharge, BsShieldCheck } from "react-icons/bs";
+import {
+  BsStars,
+  BsLightningCharge,
+  BsShieldCheck,
+} from "react-icons/bs";
 import { useNavigate } from "react-router-dom";
 import { motion, useReducedMotion } from "motion/react";
 import axios from "axios";
@@ -114,6 +118,7 @@ function Pricing() {
   const currentPlan = userData?.plan || "free";
   const credits = userData?.credits;
 
+  // PAYMENT FUNCTION
   const handlePayment = async (plan) => {
     setLoadingPlan(plan.id);
     setErrorMsg("");
@@ -138,12 +143,33 @@ function Pricing() {
         return;
       }
 
+      // PLAN AMOUNT
+      const amount =
+        plan.id === "starter"
+          ? 50
+          : plan.id === "pro"
+          ? 100
+          : 0;
+
+      // CREATE ORDER
       const result = await axios.post(
         `${ServerUrl}/api/payment/order`,
-        { planId: plan.id },
-        { withCredentials: true }
+        {
+          planId: plan.id,
+          amount: amount,
+          credits: plan.credits,
+        },
+        {
+          withCredentials: true,
+        }
       );
 
+      console.log(
+        "ORDER RESPONSE:",
+        result.data
+      );
+
+      // RAZORPAY OPTIONS
       const options = {
         key: razorpayKey,
         amount: result.data.amount,
@@ -186,7 +212,11 @@ function Pricing() {
 
       rzp.open();
     } catch (error) {
-      console.error(error);
+      console.log(
+        "CREATE ORDER ERROR:",
+        error
+      );
+
       setErrorMsg(
         error?.response?.data?.message ||
           "Unable to start payment right now. Please try again."
