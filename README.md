@@ -160,7 +160,7 @@ JWT_SECRET=your_jwt_secret
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/your-username/prepnexa-ai.git
+git clone https://github.com/manishpxl/prepnexa-ai.git
 cd prepnexa-ai
 ```
 
@@ -184,12 +184,15 @@ Create `.env` files inside both `client` and `server` folders.
 
 ### 5. Run Backend Server
 
+Continue in `server/` after installing the backend dependencies.
+
 ```bash
-cd server
 npm run dev
 ```
 
 ### 6. Run Frontend
+
+Open a second terminal at the repository root.
 
 ```bash
 cd client
